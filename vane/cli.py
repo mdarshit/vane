@@ -37,6 +37,7 @@ console = Console()
 
 UA = {"User-Agent": "vane-cli/1.0"}
 SPARK = " ▁▂▃▄▅▆▇█"
+PANEL_W = 76  # every panel shares one width — one decision, aligned edges
 
 
 def http_json(url, timeout=6):
@@ -75,7 +76,7 @@ ICONS = {
         r"   /(___(__) ",
         r"             ",
     ]),
-    "cloud": ("bright_black", [
+    "cloud": ("dim", [
         r"             ",
         r"     .--.    ",
         r"  .-(    ).  ",
@@ -96,7 +97,7 @@ ICONS = {
         r"   * * * *   ",
         r"  * * * *    ",
     ]),
-    "fog": ("bright_black", [
+    "fog": ("dim", [
         r"             ",
         r" _ - _ - _ - ",
         r"  _ - _ - _  ",
@@ -107,8 +108,8 @@ ICONS = {
         r"     .-.     ",
         r"    (   ).   ",
         r"   (___(__)  ",
-        r"    ⚡‚ʻ⚡‚ʻ   ",
-        r"   ‚ʻ⚡‚ʻ     ",
+        r"    ↯‚ʻ↯‚ʻ   ",
+        r"   ‚ʻ↯‚ʻ     ",
     ]),
 }
 
@@ -185,7 +186,7 @@ def weather_panel(data, place):
     icon = Text("\n".join(art), style=f"bold {color}")
 
     info = Table.grid(padding=(0, 2))
-    info.add_column(justify="right", style="bright_black")
+    info.add_column(justify="right", style="dim")
     info.add_column()
     big = Text(f"{t:.1f}°C", style=f"bold {tcol}")
     big.append(f"  {desc}", style=f"bold {color}")
@@ -211,9 +212,9 @@ def weather_panel(data, place):
     except ValueError:
         start = 0
     temps = hourly["temperature_2m"][start:start + 24]
-    spark = Text("next 24h  ", style="bright_black")
+    spark = Text("next 24h  ", style="dim")
     spark.append_text(sparkline(temps))
-    spark.append(f"  {min(temps):.0f}° → {max(temps):.0f}°", style="bright_black")
+    spark.append(f"  {min(temps):.0f}° → {max(temps):.0f}°", style="dim")
 
     # 7-day forecast
     daily = data["daily"]
@@ -243,7 +244,7 @@ def weather_panel(data, place):
             frac_t = lo + (hi - lo) * (s / max(seg - 1, 1))
             bar.append("━", style=temp_color(frac_t))
         pop = daily["precipitation_probability_max"][i]
-        pop_txt = Text(f"{pop}%", style="blue" if pop >= 40 else "bright_black")
+        pop_txt = Text(f"{pop}%", style="blue" if pop >= 40 else "dim")
         week.add_row(
             dname, Text(ddesc, style=dcolor),
             Text(f"{lo:.0f}°", style=temp_color(lo)), bar,
@@ -253,14 +254,14 @@ def weather_panel(data, place):
     sunrise = daily["sunrise"][0][-5:]
     sunset = daily["sunset"][0][-5:]
     sun = Text()
-    sun.append("☀ rise ", style="bright_black")
+    sun.append("☀ rise ", style="dim")
     sun.append(sunrise, style="yellow")
-    sun.append("   ☽ set ", style="bright_black")
+    sun.append("   ☽ set ", style="dim")
     sun.append(sunset, style="magenta")
 
     body = Group(top, Text(), spark, Text(), week, sun)
     return Panel(body, title=f"[bold]☁  {place}[/]", border_style="cyan",
-                 padding=(1, 2), expand=False)
+                 padding=(1, 2), width=PANEL_W)
 
 
 # ----------------------------------------------------------- network info ---
@@ -323,34 +324,41 @@ def net_info():
     try:
         # ip-api's free tier is HTTP-only; only our own public IP metadata
         # travels in the clear
-        d = http_json("http://ip-api.com/json/?fields=status,isp,query,city", timeout=4)
+        d = http_json("http://ip-api.com/json/?fields=status,isp,query", timeout=4)
         if d.get("status") == "success":
             info["isp"] = d.get("isp")
             info["public_ip"] = d.get("query")
-            info["city"] = d.get("city")
     except Exception:
         pass
     return info
 
 
+def field(label=""):
+    """The one left margin: labels right-aligned in 7 cells plus a space."""
+    return f"{label:>7} "
+
+
 def net_lines(info):
-    """Render network info as rich Text lines."""
+    """Render network info as rich Text lines; unknown fields get no line."""
     lines = []
     if info.get("ssid"):
         t = Text()
-        t.append("   wifi ", style="bold")
+        t.append(field("wifi"), style="bold")
         t.append(info["ssid"], style="bold cyan")
         extras = [x for x in (info.get("signal"), info.get("radio"), info.get("band")) if x]
         if extras:
-            t.append("   " + " · ".join(extras), style="bright_black")
+            t.append("   " + " · ".join(extras), style="dim")
         lines.append(t)
-    t = Text()
-    t.append("    net ", style="bold")
-    t.append(info.get("isp") or "unknown ISP", style="white")
+    isp = info.get("isp")
     ips = " · ".join(filter(None, [info.get("public_ip"), info.get("local_ip")]))
-    if ips:
-        t.append(f"   {ips}", style="bright_black")
-    lines.append(t)
+    if isp or ips:
+        t = Text()
+        t.append(field("net"), style="bold")
+        if isp:
+            t.append(isp, style="white")
+        if ips:
+            t.append(("   " if isp else "") + ips, style="dim")
+        lines.append(t)
     return lines
 
 
@@ -479,17 +487,14 @@ def _upload_worker(meter, stop):
 
 
 def gauge(mbps, label, color, width=44):
-    """Log-scaled speed gauge, 0..1000+ Mbps."""
+    """Log-scaled speed gauge, 0..1000+ Mbps. One color per gauge —
+    speed is not a hazard."""
     frac = min(math.log10(mbps + 1) / 3.0, 1.0)  # log10(1001)≈3
     filled = int(frac * width)
-    bar = Text()
-    for i in range(width):
-        pos = i / width
-        c = "green" if pos < 0.4 else ("yellow" if pos < 0.75 else "red")
-        bar.append("█" if i < filled else "░", style=c if i < filled else "bright_black")
     line = Text()
-    line.append(f"{label:>8}  ", style="bold")
-    line.append_text(bar)
+    line.append(field(label), style="bold")
+    line.append("█" * filled, style=color)
+    line.append("░" * (width - filled), style="dim")
     line.append(f"  {mbps:7.1f} Mb/s", style=f"bold {color}")
     return line
 
@@ -499,29 +504,25 @@ def run_phase(label, color, worker, threads, duration, header):
     stop = threading.Event()
     pool = [threading.Thread(target=worker, args=(meter, stop), daemon=True)
             for _ in range(threads)]
-    peak = 0.0
     with Live(console=console, refresh_per_second=15, transient=True) as live:
         for t in pool:
             t.start()
         t_end = time.perf_counter() + duration
         while time.perf_counter() < t_end:
-            now = meter.mbps_now()
-            peak = max(peak, now)
             remain = t_end - time.perf_counter()
             body = Group(
                 header,
                 Text(),
-                gauge(now, label, color),
-                Text(f"          peak {peak:.1f} Mb/s · {remain:4.1f}s left",
-                     style="bright_black"),
+                gauge(meter.mbps_now(), label, color),
+                Text(field() + f"{remain:.1f}s left", style="dim"),
             )
-            live.update(Panel(body, border_style=color, padding=(1, 2), expand=False,
-                              title=f"[bold {color}]⚡ speed test[/]"))
+            live.update(Panel(body, border_style="cyan", padding=(1, 2),
+                              width=PANEL_W, title="[bold cyan]⚡ speed test[/]"))
             time.sleep(1 / 15)
         stop.set()
     for t in pool:  # daemon threads; don't wait on slow socket teardown
         t.join(timeout=0.2)
-    return meter.mbps_avg(), peak
+    return meter.mbps_avg()
 
 
 def speed_test(duration=5.0):
@@ -535,13 +536,13 @@ def speed_test(duration=5.0):
             info = {}
 
     ping = Text()
-    ping.append("   ping ", style="bold")
+    ping.append(field("ping"), style="bold")
     ping.append(f"{best:.1f} ms", style="bold cyan")
-    ping.append(f"   avg {avg:.1f} ms · jitter {jitter:.1f} ms", style="bright_black")
+    ping.append(f"   avg {avg:.1f} ms · jitter {jitter:.1f} ms", style="dim")
     header = Group(*net_lines(info), ping)
 
-    dl, dl_peak = run_phase("↓ down", "green", _download_worker, 4, duration, header)
-    ul, ul_peak = run_phase("↑ up", "yellow", _upload_worker, 3, duration * 0.8, header)
+    dl = run_phase("↓ down", "green", _download_worker, 4, duration, header)
+    ul = run_phase("↑ up", "yellow", _upload_worker, 3, duration * 0.8, header)
 
     body = Group(
         header,
@@ -549,12 +550,10 @@ def speed_test(duration=5.0):
         gauge(dl, "↓ down", "green"),
         gauge(ul, "↑ up", "yellow"),
         Text(),
-        Text(f"          peaks · down {dl_peak:.1f} · up {ul_peak:.1f} Mb/s",
-             style="bright_black"),
-        Text("          server · speed.cloudflare.com", style="bright_black"),
+        Text(field() + "server · speed.cloudflare.com", style="dim"),
     )
     console.print(Panel(body, title="[bold cyan]⚡ speed test[/]",
-                        border_style="cyan", padding=(1, 2), expand=False))
+                        border_style="cyan", padding=(1, 2), width=PANEL_W))
 
 
 # ---------------------------------------------------------------- main ------
@@ -594,7 +593,7 @@ def main():
         rc |= show_weather(args.city)
     if args.command in ("speed", "all"):
         rc |= show_speed(args.duration)
-    console.print(f"[bright_black]done in {time.perf_counter() - t0:.1f}s[/]")
+    console.print(f"[dim]done in {time.perf_counter() - t0:.1f}s[/]")
     sys.exit(rc)
 
 
