@@ -1,44 +1,110 @@
-# vane 🌦⚡
+# Vane
 
-Your terminal already knows everything. It just needed to look better saying it.
+Vane is a terminal weather and network speed tool. It is a single binary with no runtime dependencies, accounts, or API keys.
 
-**vane** is weather + internet speed test in one command. No API keys, no accounts, no browser tab with fourteen ads. Just Python, one dependency, and output pretty enough to screenshot.
+## Commands
 
-```
-vane                           # weather + speed test, back to back
-vane weather                   # where you are, auto-located by IP
-vane weather --city "Tokyo"    # anywhere else
-vane speed                     # fast.com, but it lives in your terminal
-vane speed --duration 8        # more patience, more accuracy
+```text
+vane                     Show the command overview
+vane weather [options]   Show current weather and forecast
+vane speed [options]     Run a network speed test
 ```
 
-## What you get
+Running `vane` prints the logo and a short command reference. It does not make a network request.
 
-**Weather** — colored ASCII art conditions, feels-like, wind, humidity, a 24-hour temperature sparkline, and a 7-day forecast with temperature-gradient bars and rain odds. Renders in about a second.
+### Weather
 
-**Speed** — ping & jitter, then live-animated download/upload gauges against Cloudflare's edge, plus your Wi-Fi name, signal, ISP, and IPs. Like fast.com, minus the part where you open a browser.
+```sh
+vane weather
+vane weather --city "Mumbai"
+vane weather --city "Tokyo" --color never
+vane weather --json
+```
+
+Weather output includes current conditions, a 12 hour rain view, a 7 day forecast, temperature ranges, sunrise, and sunset. Without `--city`, Vane detects the current city from the public IP address.
+
+Options:
+
+- `--city NAME`: use a city instead of IP location
+- `--color auto|always|never`: control ANSI color
+- `--motion auto|always|never`: control loading animation
+- `--ascii`: use ASCII-only symbols
+- `--json`: print the `vane/v1` JSON response
+
+### Speed
+
+```sh
+vane speed
+vane speed --duration 8s
+vane speed --motion never --color never
+vane speed --json
+```
+
+The speed test measures HTTPS latency, jitter, download throughput, and upload throughput against Cloudflare. A speed test transfers real data. The default duration is 5 seconds for each transfer phase.
+
+Options:
+
+- `--duration 5s`: set each transfer phase from 1 to 60 seconds
+- `--color auto|always|never`: control ANSI color
+- `--motion auto|always|never`: control progress animation
+- `--ascii`: use ASCII-only symbols
+- `--json`: print the `vane/v1` JSON response
 
 ## Install
 
-```powershell
-git clone https://github.com/<you>/vane && cd vane
-pip install .
+### Linux and macOS
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mdarshit/vane/main/scripts/install.sh | sh
 ```
 
-Needs Python 3.9+. If Windows plays dumb about the `vane` command, pip's script folder isn't on PATH:
+### Windows PowerShell
 
 ```powershell
-$scripts = python -c "import sysconfig; print(sysconfig.get_path('scripts', 'nt_user'))"
-[Environment]::SetEnvironmentVariable("Path",
-  [Environment]::GetEnvironmentVariable("Path","User") + ";$scripts", "User")
+irm https://raw.githubusercontent.com/mdarshit/vane/main/scripts/install.ps1 | iex
 ```
 
-New terminal, done.
+The installers select the correct release for the operating system and CPU, verify its SHA-256 checksum, and place the binary in the user command directory.
 
-## Fine print
+You can also download an archive directly from [GitHub Releases](https://github.com/mdarshit/vane/releases). Builds are provided for Linux, macOS, and Windows on amd64 and arm64.
 
-- Weather: [Open-Meteo](https://open-meteo.com). Location/ISP: ip-api.com. Speed: `speed.cloudflare.com`. All free, all keyless.
-- Wi-Fi name on Windows needs Location services ON (Settings → Privacy & security → Location). Off? vane shrugs and skips it.
-- Speed methodology: 4 parallel download streams, 3 upload, sliding-window meter, first-byte-to-last-byte averages, TLS handshake excluded from ping. It's a speed test, not a vibe.
+### Update
 
-MIT licensed. Take it, fork it, point it at your own sky.
+Run the install command again. It replaces the existing binary with the latest release.
+
+### Install from source
+
+Go 1.22 or newer is required.
+
+```sh
+go install github.com/mdarshit/vane/cmd/vane@latest
+```
+
+For the current checkout:
+
+```sh
+go build -trimpath -o "$HOME/.local/bin/vane" ./cmd/vane
+```
+
+## Build and test
+
+```sh
+gofmt -w .
+go vet ./...
+go test -race ./...
+go build -trimpath ./cmd/vane
+```
+
+## Services and privacy
+
+Vane has no telemetry and does not check for updates.
+
+- Open-Meteo provides weather and city search data.
+- ipwho.is provides automatic IP location. Use `--city` to skip this request.
+- Cloudflare provides the speed test endpoint. It is contacted only by `vane speed`.
+
+These services receive the public IP address as part of a normal network request.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
