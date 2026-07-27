@@ -39,6 +39,8 @@ func (r Renderer) Landing(version string) string {
 	}
 	fmt.Fprintf(&b, "  %s  %s\n", r.style("vane weather", "1;36"), r.style("Show current weather and forecast", "2"))
 	fmt.Fprintf(&b, "  %s    %s\n", r.style("vane speed", "1;36"), r.style("Run a network speed test", "2"))
+	fmt.Fprintf(&b, "  %s       %s\n", r.style("vane ip", "1;36"), r.style("Show public IP and network info", "2"))
+	fmt.Fprintf(&b, "  %s   %s\n", r.style("vane status", "1;36"), r.style("Show network and weather summary", "2"))
 	b.WriteByte('\n')
 	b.WriteString(r.style("Use vane <command> --help for options.", "2"))
 	return b.String()

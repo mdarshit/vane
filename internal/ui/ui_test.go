@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mdarshit/vane/internal/netinfo"
 	"github.com/mdarshit/vane/internal/speedtest"
 	"github.com/mdarshit/vane/internal/weather"
 )
@@ -25,6 +26,36 @@ func TestSpeedDashboardPlainOutput(t *testing.T) {
 	r := Renderer{Width: 72, Unicode: false}
 	got := r.Speed(speedtest.Result{LatencyMS: 18.4, JitterMS: 2.1, DownloadMbps: 286.7, UploadMbps: 42.3, DownloadBytes: 180_000_000, UploadBytes: 26_000_000, DurationSeconds: 5})
 	for _, want := range []string{"NETWORK", "18.4 ms", "DOWNLOAD", "286.7 Mb/s", "UPLOAD", "42.3 Mb/s", "180.0 MB down"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("output missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "\x1b[") {
+		t.Fatal("plain output contains ANSI escape")
+	}
+}
+
+func TestStatusPlainOutput(t *testing.T) {
+	r := Renderer{Width: 72, Unicode: false}
+	got := r.StatusReport(StatusReport{
+		Network: netinfo.Info{IP: "203.0.113.10", Version: "4", ISP: "ExampleNet", City: "Mumbai", Country: "India"},
+		Weather: weather.Forecast{Location: weather.Location{Name: "Mumbai, India"}, Current: weather.Current{Time: "2026-07-26T14:32", Temperature: 28, FeelsLike: 31, Humidity: 72, WeatherCode: 3, WindSpeed: 12}, Daily: []weather.Day{{Date: "2026-07-26", WeatherCode: 3, Min: 24, Max: 31, RainChance: 20}}},
+		Speed:   &speedtest.Result{LatencyMS: 18.4, DownloadMbps: 286.7, UploadMbps: 42.3},
+	})
+	for _, want := range []string{"STATUS", "203.0.113.10", "ExampleNet", "28°", "Overcast", "286.7 Mb/s", "42.3 Mb/s"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("output missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "\x1b[") {
+		t.Fatal("plain output contains ANSI escape")
+	}
+}
+
+func TestIPPlainOutput(t *testing.T) {
+	r := Renderer{Width: 72, Unicode: false}
+	got := r.IP(netinfo.Info{IP: "203.0.113.10", Version: "4", ISP: "ExampleNet", ASN: "AS64500", City: "Mumbai", Region: "Maharashtra", Country: "India", Timezone: "Asia/Kolkata"})
+	for _, want := range []string{"IP", "203.0.113.10", "IPv4", "ExampleNet", "AS64500", "Mumbai, Maharashtra, India", "Asia/Kolkata"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("output missing %q:\n%s", want, got)
 		}

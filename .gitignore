@@ -1,8 +1,14 @@
 # Go build output
 /vane
+/vane.exe
 /dist/
 *.test
 *.out
+
+# Python/local build artifacts
+.venv/
+build/
+*.egg-info/
 
 # Editors and OS
 .DS_Store

@@ -19,7 +19,10 @@ const (
 )
 
 type Client struct {
-	HTTP *http.Client
+	HTTP             *http.Client
+	ForecastEndpoint string
+	GeocodeEndpoint  string
+	LocationEndpoint string
 }
 
 type Location struct {
@@ -94,7 +97,7 @@ func NewClient() *Client {
 	tr.MaxIdleConns = 10
 	tr.IdleConnTimeout = 30 * time.Second
 	tr.ResponseHeaderTimeout = 8 * time.Second
-	return &Client{HTTP: &http.Client{Transport: tr, Timeout: 12 * time.Second}}
+	return &Client{HTTP: &http.Client{Transport: tr, Timeout: 12 * time.Second}, ForecastEndpoint: forecastEndpoint, GeocodeEndpoint: geocodeEndpoint, LocationEndpoint: locationEndpoint}
 }
 
 func (c *Client) Fetch(ctx context.Context, city string) (Forecast, error) {
@@ -111,7 +114,7 @@ func (c *Client) Fetch(ctx context.Context, city string) (Forecast, error) {
 	q.Set("timezone", "auto")
 	q.Set("forecast_days", "7")
 	var raw apiForecast
-	if err := c.getJSON(ctx, forecastEndpoint+"?"+q.Encode(), &raw); err != nil {
+	if err := c.getJSON(ctx, c.forecastEndpoint()+"?"+q.Encode(), &raw); err != nil {
 		return Forecast{}, fmt.Errorf("fetch forecast: %w", err)
 	}
 	return normalize(loc, raw)
@@ -126,7 +129,7 @@ func (c *Client) locate(ctx context.Context, city string) (Location, error) {
 				Latitude, Longitude float64
 			} `json:"results"`
 		}
-		if err := c.getJSON(ctx, geocodeEndpoint+"?"+q.Encode(), &out); err != nil {
+		if err := c.getJSON(ctx, c.geocodeEndpoint()+"?"+q.Encode(), &out); err != nil {
 			return Location{}, fmt.Errorf("find city: %w", err)
 		}
 		if len(out.Results) == 0 {
@@ -141,13 +144,34 @@ func (c *Client) locate(ctx context.Context, city string) (Location, error) {
 		Latitude, Longitude float64
 		Message             string
 	}
-	if err := c.getJSON(ctx, locationEndpoint, &out); err != nil {
+	if err := c.getJSON(ctx, c.locationEndpoint(), &out); err != nil {
 		return Location{}, fmt.Errorf("detect location: %w (use --city to avoid IP location)", err)
 	}
 	if !out.Success {
 		return Location{}, fmt.Errorf("detect location: %s", out.Message)
 	}
 	return Location{Name: strings.Trim(strings.Join([]string{out.City, out.Country}, ", "), ", "), Latitude: out.Latitude, Longitude: out.Longitude}, nil
+}
+
+func (c *Client) forecastEndpoint() string {
+	if strings.TrimSpace(c.ForecastEndpoint) != "" {
+		return c.ForecastEndpoint
+	}
+	return forecastEndpoint
+}
+
+func (c *Client) geocodeEndpoint() string {
+	if strings.TrimSpace(c.GeocodeEndpoint) != "" {
+		return c.GeocodeEndpoint
+	}
+	return geocodeEndpoint
+}
+
+func (c *Client) locationEndpoint() string {
+	if strings.TrimSpace(c.LocationEndpoint) != "" {
+		return c.LocationEndpoint
+	}
+	return locationEndpoint
 }
 
 func (c *Client) getJSON(ctx context.Context, endpoint string, dst any) error {

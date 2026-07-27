@@ -8,6 +8,8 @@ Vane is a terminal weather and network speed tool. It is a single binary with no
 vane                     Show the command overview
 vane weather [options]   Show current weather and forecast
 vane speed [options]     Run a network speed test
+vane ip [options]        Show public IP and network info
+vane status [options]    Show a network and weather summary
 ```
 
 Running `vane` prints the logo and a short command reference. It does not make a network request.
@@ -45,6 +47,44 @@ The speed test measures HTTPS latency, jitter, download throughput, and upload t
 Options:
 
 - `--duration 5s`: set each transfer phase from 1 to 60 seconds
+- `--color auto|always|never`: control ANSI color
+- `--motion auto|always|never`: control progress animation
+- `--ascii`: use ASCII-only symbols
+- `--json`: print the `vane/v1` JSON response
+
+### IP
+
+```sh
+vane ip
+vane ip --json
+vane ip --color never
+```
+
+The IP command shows the public IP address, IP version, ISP, ASN, approximate location, and timezone.
+
+Options:
+
+- `--color auto|always|never`: control ANSI color
+- `--motion auto|always|never`: accepted for consistency with other commands
+- `--ascii`: use ASCII-only symbols
+- `--json`: print the `vane/v1` JSON response
+
+### Status
+
+```sh
+vane status
+vane status --city "Mumbai"
+vane status --speed --duration 3s
+vane status --json
+```
+
+The status command combines public IP/network metadata with current weather. By default it avoids the bandwidth-heavy speed test; add `--speed` to include latency, download, and upload measurements.
+
+Options:
+
+- `--city NAME`: use a city instead of IP location for weather
+- `--speed`: include a speed test
+- `--duration 5s`: set each speed phase from 1 to 60 seconds when `--speed` is used
 - `--color auto|always|never`: control ANSI color
 - `--motion auto|always|never`: control progress animation
 - `--ascii`: use ASCII-only symbols

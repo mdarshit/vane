@@ -9,6 +9,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/mdarshit/vane/internal/netinfo"
 	"github.com/mdarshit/vane/internal/speedtest"
 	"github.com/mdarshit/vane/internal/ui"
 	"github.com/mdarshit/vane/internal/weather"
@@ -19,17 +20,23 @@ type App struct {
 	Out, Err io.Writer
 	Weather  *weather.Client
 	Speed    *speedtest.Tester
+	NetInfo  *netinfo.Client
 	Build    BuildInfo
 }
 
 func New(out, err io.Writer, build BuildInfo) *App {
-	return &App{Out: out, Err: err, Weather: weather.NewClient(), Speed: speedtest.New(), Build: build}
+	return &App{Out: out, Err: err, Weather: weather.NewClient(), Speed: speedtest.New(), NetInfo: netinfo.NewClient(), Build: build}
 }
 
 type options struct {
 	city, color, motion string
-	ascii, json         bool
+	ascii, json, speed  bool
 	duration            time.Duration
+}
+
+type commandDef struct {
+	run  func(context.Context, []string) int
+	help func(io.Writer)
 }
 
 func (a *App) Run(ctx context.Context, args []string) int {
@@ -47,49 +54,126 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		return 0
 	}
 
+	commands := a.commands()
 	command := args[0]
-	args = args[1:]
-	if command != "weather" && command != "speed" {
+	cmd, ok := commands[command]
+	if !ok {
 		fmt.Fprintf(a.Err, "error: unknown command %q\n", command)
 		a.helpTo(a.Err)
 		return 2
 	}
+	args = args[1:]
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		a.commandHelp(a.Out, command)
+		cmd.help(a.Out)
 		return 0
 	}
+	return cmd.run(ctx, args)
+}
 
+func (a *App) commands() map[string]commandDef {
+	return map[string]commandDef{
+		"weather": {run: a.runWeatherCommand, help: a.weatherHelp},
+		"speed":   {run: a.runSpeedCommand, help: a.speedHelp},
+		"ip":      {run: a.runIPCommand, help: a.ipHelp},
+		"status":  {run: a.runStatusCommand, help: a.statusHelp},
+	}
+}
+
+func (a *App) runWeatherCommand(ctx context.Context, args []string) int {
+	o, ok := a.parseOptions("weather", args, func(fs *flag.FlagSet, o *options) {
+		fs.StringVar(&o.city, "city", "", "weather location (default: detect from IP)")
+	})
+	if !ok {
+		return 2
+	}
+	r := ui.New(ui.ColorMode(o.color), o.ascii)
+	return a.runWeather(ctx, o, r)
+}
+
+func (a *App) runSpeedCommand(ctx context.Context, args []string) int {
+	o, ok := a.parseOptions("speed", args, func(fs *flag.FlagSet, o *options) {
+		fs.DurationVar(&o.duration, "duration", 5*time.Second, "duration of each speed phase (1s-60s)")
+	})
+	if !ok {
+		return 2
+	}
+	r := ui.New(ui.ColorMode(o.color), o.ascii)
+	return a.runSpeed(ctx, o, r)
+}
+
+func (a *App) runIPCommand(ctx context.Context, args []string) int {
+	o, ok := a.parseOptions("ip", args, nil)
+	if !ok {
+		return 2
+	}
+	r := ui.New(ui.ColorMode(o.color), o.ascii)
+	info, err := a.NetInfo.Fetch(ctx)
+	if err != nil {
+		return a.fail(r, err)
+	}
+	if o.json {
+		return encode(a.Out, struct {
+			Schema string       `json:"schema"`
+			IP     netinfo.Info `json:"ip"`
+		}{"vane/v1", info}, a.Err)
+	}
+	fmt.Fprintln(a.Out, r.IP(info))
+	return 0
+}
+
+func (a *App) runStatusCommand(ctx context.Context, args []string) int {
+	o, ok := a.parseOptions("status", args, func(fs *flag.FlagSet, o *options) {
+		fs.StringVar(&o.city, "city", "", "weather location (default: detect from IP)")
+		fs.BoolVar(&o.speed, "speed", false, "include a speed test")
+		fs.DurationVar(&o.duration, "duration", 5*time.Second, "duration of each speed phase when --speed is used (1s-60s)")
+	})
+	if !ok {
+		return 2
+	}
+	r := ui.New(ui.ColorMode(o.color), o.ascii)
+	report, err := a.fetchStatus(ctx, o, r)
+	if err != nil {
+		return a.fail(r, err)
+	}
+	if o.json {
+		return encode(a.Out, struct {
+			Schema string          `json:"schema"`
+			Status ui.StatusReport `json:"status"`
+		}{"vane/v1", report}, a.Err)
+	}
+	fmt.Fprintln(a.Out, r.StatusReport(report))
+	return 0
+}
+
+func (a *App) parseOptions(command string, args []string, configure func(*flag.FlagSet, *options)) (options, bool) {
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	o := options{color: "auto", motion: "auto", duration: 5 * time.Second}
-	fs.StringVar(&o.city, "city", "", "weather location (default: detect from IP)")
 	fs.StringVar(&o.color, "color", "auto", "color: auto, always, never")
 	fs.StringVar(&o.motion, "motion", "auto", "animation: auto, always, never")
 	fs.BoolVar(&o.ascii, "ascii", false, "use ASCII-only symbols")
 	fs.BoolVar(&o.json, "json", false, "emit stable JSON instead of styled text")
-	fs.DurationVar(&o.duration, "duration", 5*time.Second, "duration of each speed phase (1s-60s)")
+	if configure != nil {
+		configure(fs, &o)
+	}
 	if err := fs.Parse(args); err != nil {
 		fmt.Fprintln(a.Err, "error:", err)
 		fmt.Fprintf(a.Err, "run 'vane %s --help' for usage\n", command)
-		return 2
+		return options{}, false
 	}
 	if fs.NArg() > 0 {
 		fmt.Fprintln(a.Err, "error: unexpected argument:", fs.Arg(0))
-		return 2
+		return options{}, false
 	}
 	if o.color != "auto" && o.color != "always" && o.color != "never" {
 		fmt.Fprintln(a.Err, "error: --color must be auto, always, or never")
-		return 2
+		return options{}, false
 	}
 	if o.motion != "auto" && o.motion != "always" && o.motion != "never" {
 		fmt.Fprintln(a.Err, "error: --motion must be auto, always, or never")
-		return 2
+		return options{}, false
 	}
-	r := ui.New(ui.ColorMode(o.color), o.ascii)
-	if command == "weather" {
-		return a.runWeather(ctx, o, r)
-	}
-	return a.runSpeed(ctx, o, r)
+	return o, true
 }
 
 func (a *App) runWeather(ctx context.Context, o options, r ui.Renderer) int {
@@ -119,6 +203,54 @@ func (a *App) runSpeed(ctx context.Context, o options, r ui.Renderer) int {
 	}
 	fmt.Fprintln(a.Out, r.Speed(result))
 	return 0
+}
+
+func (a *App) fetchStatus(ctx context.Context, o options, r ui.Renderer) (ui.StatusReport, error) {
+	type networkResponse struct {
+		info netinfo.Info
+		err  error
+	}
+	type weatherResponse struct {
+		forecast weather.Forecast
+		err      error
+	}
+	networkCh := make(chan networkResponse, 1)
+	weatherCh := make(chan weatherResponse, 1)
+	go func() {
+		info, err := a.NetInfo.Fetch(ctx)
+		networkCh <- networkResponse{info: info, err: err}
+	}()
+	go func() {
+		forecast, err := a.Weather.Fetch(ctx, o.city)
+		weatherCh <- weatherResponse{forecast: forecast, err: err}
+	}()
+
+	var report ui.StatusReport
+	for i := 0; i < 2; i++ {
+		select {
+		case got := <-networkCh:
+			if got.err != nil {
+				return ui.StatusReport{}, got.err
+			}
+			report.Network = got.info
+		case got := <-weatherCh:
+			if got.err != nil {
+				return ui.StatusReport{}, got.err
+			}
+			report.Weather = got.forecast
+		case <-ctx.Done():
+			return ui.StatusReport{}, ctx.Err()
+		}
+	}
+
+	if o.speed {
+		result, err := a.measureSpeed(ctx, o, r)
+		if err != nil {
+			return ui.StatusReport{}, err
+		}
+		report.Speed = &result
+	}
+	return report, nil
 }
 
 func (a *App) fetchWeather(ctx context.Context, o options, r ui.Renderer) (weather.Forecast, error) {
@@ -196,6 +328,8 @@ func (a *App) helpTo(w io.Writer) {
   vane                     Show the command overview
   vane weather [options]   Show current weather and forecast
   vane speed [options]     Run a network speed test
+  vane ip [options]        Show public IP and network info
+  vane status [options]    Show a network and weather summary
 
 Other flags:
   --help                    Show this help
@@ -205,9 +339,8 @@ Run vane <command> --help to see command options.
 `)
 }
 
-func (a *App) commandHelp(w io.Writer, command string) {
-	if command == "weather" {
-		fmt.Fprint(w, `Usage: vane weather [options]
+func (a *App) weatherHelp(w io.Writer) {
+	fmt.Fprint(w, `Usage: vane weather [options]
 
 Options:
   --city NAME                Use a city instead of IP location
@@ -216,12 +349,38 @@ Options:
   --ascii                    Use ASCII-only symbols
   --json                     Emit schema-versioned JSON
 `)
-		return
-	}
+}
+
+func (a *App) speedHelp(w io.Writer) {
 	fmt.Fprint(w, `Usage: vane speed [options]
 
 Options:
   --duration 5s              Duration of each phase (1s-60s)
+  --color auto|always|never  ANSI color policy
+  --motion auto|always|never Animation policy
+  --ascii                    Use ASCII-only symbols
+  --json                     Emit schema-versioned JSON
+`)
+}
+
+func (a *App) ipHelp(w io.Writer) {
+	fmt.Fprint(w, `Usage: vane ip [options]
+
+Options:
+  --color auto|always|never  ANSI color policy
+  --motion auto|always|never Animation policy
+  --ascii                    Use ASCII-only symbols
+  --json                     Emit schema-versioned JSON
+`)
+}
+
+func (a *App) statusHelp(w io.Writer) {
+	fmt.Fprint(w, `Usage: vane status [options]
+
+Options:
+  --city NAME                Use a city instead of IP location for weather
+  --speed                    Include a speed test
+  --duration 5s              Duration of each speed phase when --speed is used (1s-60s)
   --color auto|always|never  ANSI color policy
   --motion auto|always|never Animation policy
   --ascii                    Use ASCII-only symbols

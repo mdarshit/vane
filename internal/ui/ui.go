@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/mdarshit/vane/internal/netinfo"
 	"github.com/mdarshit/vane/internal/speedtest"
 	"github.com/mdarshit/vane/internal/weather"
 )
@@ -115,6 +116,8 @@ func (r Renderer) spark(hours []weather.Hour) string {
 	return bars.String() + fmt.Sprintf("  %.0f°–%.0f°", lo, hi) + "\n" + r.style(labels.String(), "2")
 }
 
+func (r Renderer) IP(info netinfo.Info) string          { return r.ipDashboard(info) }
+func (r Renderer) StatusReport(s StatusReport) string   { return r.statusDashboard(s) }
 func (r Renderer) Speed(s speedtest.Result) string      { return r.speedDashboard(s) }
 func (r Renderer) Progress(p speedtest.Progress) string { return r.speedProgress(p) }
 func (r Renderer) Status(s string) string               { return r.style(s, "2") }
