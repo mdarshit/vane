@@ -4,7 +4,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mdarshit/vane/internal/dnscheck"
+	"github.com/mdarshit/vane/internal/httpcheck"
 	"github.com/mdarshit/vane/internal/netinfo"
+	"github.com/mdarshit/vane/internal/ping"
 	"github.com/mdarshit/vane/internal/speedtest"
 	"github.com/mdarshit/vane/internal/weather"
 )
@@ -62,6 +65,26 @@ func TestIPPlainOutput(t *testing.T) {
 	}
 	if strings.Contains(got, "\x1b[") {
 		t.Fatal("plain output contains ANSI escape")
+	}
+}
+
+func TestDiagnosticsPlainOutput(t *testing.T) {
+	r := Renderer{Width: 72, Unicode: false}
+	cases := []string{
+		r.Ping(ping.Result{Target: "example.com", Address: "example.com:443", Sent: 2, Count: 2, MinMS: 10, AvgMS: 12, MaxMS: 14}),
+		r.DNS(dnscheck.Result{Name: "example.com", Type: "A", DurationMS: 5, Records: []string{"93.184.216.34"}}),
+		r.HTTP(httpcheck.Result{URL: "https://example.com", Method: "GET", Status: "200 OK", StatusCode: 200, TotalMS: 120, FirstByteMS: 80, Bytes: 5120}),
+	}
+	for _, got := range cases {
+		if strings.Contains(got, "\x1b[") {
+			t.Fatalf("plain output contains ANSI escape: %q", got)
+		}
+	}
+	for _, want := range []string{"PING", "DNS", "HTTP", "93.184.216.34", "200 OK"} {
+		joined := strings.Join(cases, "\n")
+		if !strings.Contains(joined, want) {
+			t.Fatalf("output missing %q:\n%s", want, joined)
+		}
 	}
 }
 

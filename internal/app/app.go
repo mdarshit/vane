@@ -9,7 +9,10 @@ import (
 	"io"
 	"time"
 
+	"github.com/mdarshit/vane/internal/dnscheck"
+	"github.com/mdarshit/vane/internal/httpcheck"
 	"github.com/mdarshit/vane/internal/netinfo"
+	"github.com/mdarshit/vane/internal/ping"
 	"github.com/mdarshit/vane/internal/speedtest"
 	"github.com/mdarshit/vane/internal/ui"
 	"github.com/mdarshit/vane/internal/weather"
@@ -21,17 +24,21 @@ type App struct {
 	Weather  *weather.Client
 	Speed    *speedtest.Tester
 	NetInfo  *netinfo.Client
+	Ping     *ping.Checker
+	DNS      *dnscheck.Checker
+	HTTP     *httpcheck.Checker
 	Build    BuildInfo
 }
 
 func New(out, err io.Writer, build BuildInfo) *App {
-	return &App{Out: out, Err: err, Weather: weather.NewClient(), Speed: speedtest.New(), NetInfo: netinfo.NewClient(), Build: build}
+	return &App{Out: out, Err: err, Weather: weather.NewClient(), Speed: speedtest.New(), NetInfo: netinfo.NewClient(), Ping: ping.New(), DNS: dnscheck.New(), HTTP: httpcheck.New(), Build: build}
 }
 
 type options struct {
-	city, color, motion string
-	ascii, json, speed  bool
-	duration            time.Duration
+	city, color, motion, recordType, server, method string
+	ascii, json, speed, noFollow                    bool
+	count                                           int
+	duration, timeout, interval                     time.Duration
 }
 
 type commandDef struct {
@@ -76,6 +83,9 @@ func (a *App) commands() map[string]commandDef {
 		"speed":   {run: a.runSpeedCommand, help: a.speedHelp},
 		"ip":      {run: a.runIPCommand, help: a.ipHelp},
 		"status":  {run: a.runStatusCommand, help: a.statusHelp},
+		"ping":    {run: a.runPingCommand, help: a.pingHelp},
+		"dns":     {run: a.runDNSCommand, help: a.dnsHelp},
+		"http":    {run: a.runHTTPCommand, help: a.httpHelp},
 	}
 }
 
@@ -145,6 +155,89 @@ func (a *App) runStatusCommand(ctx context.Context, args []string) int {
 	return 0
 }
 
+func (a *App) runPingCommand(ctx context.Context, args []string) int {
+	o, rest, ok := a.parseCommandOptions("ping", args, func(fs *flag.FlagSet, o *options) {
+		fs.IntVar(&o.count, "count", 4, "number of connection attempts (1-100)")
+		fs.DurationVar(&o.timeout, "timeout", 2*time.Second, "timeout for each attempt")
+		fs.DurationVar(&o.interval, "interval", time.Second, "delay between attempts")
+	})
+	if !ok {
+		return 2
+	}
+	if len(rest) != 1 {
+		fmt.Fprintln(a.Err, "error: ping requires exactly one target")
+		return 2
+	}
+	r := ui.New(ui.ColorMode(o.color), o.ascii)
+	result, err := a.Ping.Run(ctx, rest[0], o.count, o.interval, o.timeout)
+	if err != nil {
+		return a.fail(r, err)
+	}
+	if o.json {
+		return encode(a.Out, struct {
+			Schema string      `json:"schema"`
+			Ping   ping.Result `json:"ping"`
+		}{"vane/v1", result}, a.Err)
+	}
+	fmt.Fprintln(a.Out, r.Ping(result))
+	return 0
+}
+
+func (a *App) runDNSCommand(ctx context.Context, args []string) int {
+	o, rest, ok := a.parseCommandOptions("dns", args, func(fs *flag.FlagSet, o *options) {
+		fs.StringVar(&o.recordType, "type", "A", "record type: A, AAAA, CNAME, MX, NS, TXT")
+		fs.StringVar(&o.server, "server", "", "DNS server to query, for example 1.1.1.1")
+	})
+	if !ok {
+		return 2
+	}
+	if len(rest) != 1 {
+		fmt.Fprintln(a.Err, "error: dns requires exactly one name")
+		return 2
+	}
+	r := ui.New(ui.ColorMode(o.color), o.ascii)
+	result, err := a.DNS.Lookup(ctx, rest[0], o.recordType, o.server)
+	if err != nil {
+		return a.fail(r, err)
+	}
+	if o.json {
+		return encode(a.Out, struct {
+			Schema string          `json:"schema"`
+			DNS    dnscheck.Result `json:"dns"`
+		}{"vane/v1", result}, a.Err)
+	}
+	fmt.Fprintln(a.Out, r.DNS(result))
+	return 0
+}
+
+func (a *App) runHTTPCommand(ctx context.Context, args []string) int {
+	o, rest, ok := a.parseCommandOptions("http", args, func(fs *flag.FlagSet, o *options) {
+		fs.StringVar(&o.method, "method", "GET", "HTTP method: GET or HEAD")
+		fs.DurationVar(&o.timeout, "timeout", 15*time.Second, "request timeout")
+		fs.BoolVar(&o.noFollow, "no-follow", false, "do not follow redirects")
+	})
+	if !ok {
+		return 2
+	}
+	if len(rest) != 1 {
+		fmt.Fprintln(a.Err, "error: http requires exactly one URL")
+		return 2
+	}
+	r := ui.New(ui.ColorMode(o.color), o.ascii)
+	result, err := a.HTTP.Check(ctx, rest[0], o.method, o.timeout, !o.noFollow)
+	if err != nil {
+		return a.fail(r, err)
+	}
+	if o.json {
+		return encode(a.Out, struct {
+			Schema string           `json:"schema"`
+			HTTP   httpcheck.Result `json:"http"`
+		}{"vane/v1", result}, a.Err)
+	}
+	fmt.Fprintln(a.Out, r.HTTP(result))
+	return 0
+}
+
 func (a *App) parseOptions(command string, args []string, configure func(*flag.FlagSet, *options)) (options, bool) {
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -174,6 +267,33 @@ func (a *App) parseOptions(command string, args []string, configure func(*flag.F
 		return options{}, false
 	}
 	return o, true
+}
+
+func (a *App) parseCommandOptions(command string, args []string, configure func(*flag.FlagSet, *options)) (options, []string, bool) {
+	fs := flag.NewFlagSet(command, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	o := options{color: "auto", motion: "auto", duration: 5 * time.Second}
+	fs.StringVar(&o.color, "color", "auto", "color: auto, always, never")
+	fs.StringVar(&o.motion, "motion", "auto", "animation: auto, always, never")
+	fs.BoolVar(&o.ascii, "ascii", false, "use ASCII-only symbols")
+	fs.BoolVar(&o.json, "json", false, "emit stable JSON instead of styled text")
+	if configure != nil {
+		configure(fs, &o)
+	}
+	if err := fs.Parse(args); err != nil {
+		fmt.Fprintln(a.Err, "error:", err)
+		fmt.Fprintf(a.Err, "run 'vane %s --help' for usage\n", command)
+		return options{}, nil, false
+	}
+	if o.color != "auto" && o.color != "always" && o.color != "never" {
+		fmt.Fprintln(a.Err, "error: --color must be auto, always, or never")
+		return options{}, nil, false
+	}
+	if o.motion != "auto" && o.motion != "always" && o.motion != "never" {
+		fmt.Fprintln(a.Err, "error: --motion must be auto, always, or never")
+		return options{}, nil, false
+	}
+	return o, fs.Args(), true
 }
 
 func (a *App) runWeather(ctx context.Context, o options, r ui.Renderer) int {
@@ -330,6 +450,9 @@ func (a *App) helpTo(w io.Writer) {
   vane speed [options]     Run a network speed test
   vane ip [options]        Show public IP and network info
   vane status [options]    Show a network and weather summary
+  vane ping [options] HOST  Measure TCP connection latency
+  vane dns [options] NAME   Resolve DNS records
+  vane http [options] URL   Check HTTP timing and status
 
 Other flags:
   --help                    Show this help
@@ -381,6 +504,47 @@ Options:
   --city NAME                Use a city instead of IP location for weather
   --speed                    Include a speed test
   --duration 5s              Duration of each speed phase when --speed is used (1s-60s)
+  --color auto|always|never  ANSI color policy
+  --motion auto|always|never Animation policy
+  --ascii                    Use ASCII-only symbols
+  --json                     Emit schema-versioned JSON
+`)
+}
+
+func (a *App) pingHelp(w io.Writer) {
+	fmt.Fprint(w, `Usage: vane ping [options] HOST[:PORT]
+
+Options:
+  --count 4                  Number of connection attempts (1-100)
+  --timeout 2s               Timeout for each attempt
+  --interval 1s              Delay between attempts
+  --color auto|always|never  ANSI color policy
+  --motion auto|always|never Animation policy
+  --ascii                    Use ASCII-only symbols
+  --json                     Emit schema-versioned JSON
+`)
+}
+
+func (a *App) dnsHelp(w io.Writer) {
+	fmt.Fprint(w, `Usage: vane dns [options] NAME
+
+Options:
+  --type A                   Record type: A, AAAA, CNAME, MX, NS, TXT
+  --server ADDR              DNS server to query, for example 1.1.1.1
+  --color auto|always|never  ANSI color policy
+  --motion auto|always|never Animation policy
+  --ascii                    Use ASCII-only symbols
+  --json                     Emit schema-versioned JSON
+`)
+}
+
+func (a *App) httpHelp(w io.Writer) {
+	fmt.Fprint(w, `Usage: vane http [options] URL
+
+Options:
+  --method GET               HTTP method: GET or HEAD
+  --timeout 15s              Request timeout
+  --no-follow                Do not follow redirects
   --color auto|always|never  ANSI color policy
   --motion auto|always|never Animation policy
   --ascii                    Use ASCII-only symbols

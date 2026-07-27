@@ -10,6 +10,9 @@ vane weather [options]   Show current weather and forecast
 vane speed [options]     Run a network speed test
 vane ip [options]        Show public IP and network info
 vane status [options]    Show a network and weather summary
+vane ping [options] HOST  Measure TCP connection latency
+vane dns [options] NAME   Resolve DNS records
+vane http [options] URL   Check HTTP timing and status
 ```
 
 Running `vane` prints the logo and a short command reference. It does not make a network request.
@@ -89,6 +92,69 @@ Options:
 - `--motion auto|always|never`: control progress animation
 - `--ascii`: use ASCII-only symbols
 - `--json`: print the `vane/v1` JSON response
+
+### Ping
+
+```sh
+vane ping example.com
+vane ping --count 10 --interval 500ms 1.1.1.1:443
+vane ping --json example.com
+```
+
+The ping command measures TCP connection latency. It defaults to port `443` when no port is provided, so it works without elevated ICMP privileges.
+
+Options:
+
+- `--count 4`: number of connection attempts from 1 to 100
+- `--timeout 2s`: timeout for each attempt
+- `--interval 1s`: delay between attempts
+- `--color auto|always|never`: control ANSI color
+- `--motion auto|always|never`: accepted for consistency with other commands
+- `--ascii`: use ASCII-only symbols
+- `--json`: print the `vane/v1` JSON response
+
+### DNS
+
+```sh
+vane dns example.com
+vane dns --type MX example.com
+vane dns --server 1.1.1.1 --type TXT example.com
+vane dns --json example.com
+```
+
+The DNS command resolves common record types with the system resolver or a custom DNS server.
+
+Options:
+
+- `--type A|AAAA|CNAME|MX|NS|TXT`: record type to resolve
+- `--server ADDR`: DNS server to query, for example `1.1.1.1`
+- `--color auto|always|never`: control ANSI color
+- `--motion auto|always|never`: accepted for consistency with other commands
+- `--ascii`: use ASCII-only symbols
+- `--json`: print the `vane/v1` JSON response
+
+### HTTP
+
+```sh
+vane http https://example.com
+vane http --method HEAD https://example.com
+vane http --no-follow https://example.com
+vane http --json https://example.com
+```
+
+The HTTP command checks endpoint status, response size, and timing phases such as DNS, TCP connect, TLS, first byte, and total time.
+
+Options:
+
+- `--method GET|HEAD`: HTTP method to use
+- `--timeout 15s`: request timeout
+- `--no-follow`: do not follow redirects
+- `--color auto|always|never`: control ANSI color
+- `--motion auto|always|never`: accepted for consistency with other commands
+- `--ascii`: use ASCII-only symbols
+- `--json`: print the `vane/v1` JSON response
+
+Note: command flags must be placed before the positional host, name, or URL.
 
 ## Install
 

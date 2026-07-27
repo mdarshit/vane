@@ -3,12 +3,15 @@ package app
 import (
 	"bytes"
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mdarshit/vane/internal/netinfo"
+	"github.com/mdarshit/vane/internal/ping"
 	"github.com/mdarshit/vane/internal/weather"
 )
 
@@ -113,6 +116,67 @@ func statusServer(t *testing.T) *httptest.Server {
 		}
 	}))
 }
+
+func TestPingCommandJSON(t *testing.T) {
+	var out, err bytes.Buffer
+	a := New(&out, &err, BuildInfo{})
+	a.Ping = &ping.Checker{Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+		return testConn{}, nil
+	}}
+	if rc := a.Run(context.Background(), []string{"ping", "--count", "1", "--interval", "0s", "--json", "example.com"}); rc != 0 {
+		t.Fatalf("rc=%d err=%s", rc, err.String())
+	}
+	for _, want := range []string{"\"schema\": \"vane/v1\"", "\"target\": \"example.com\"", "\"address\": \"example.com:443\""} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("json output missing %q: %s", want, out.String())
+		}
+	}
+}
+
+func TestDNSCommandRejectsUnsupportedType(t *testing.T) {
+	var out, err bytes.Buffer
+	a := New(&out, &err, BuildInfo{})
+	if rc := a.Run(context.Background(), []string{"dns", "--type", "SRV", "example.com"}); rc != 1 {
+		t.Fatalf("rc=%d", rc)
+	}
+	if !strings.Contains(err.String(), "unsupported record type") {
+		t.Fatalf("err=%q", err.String())
+	}
+}
+
+func TestHTTPCommandJSON(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("ok"))
+	}))
+	defer srv.Close()
+
+	var out, err bytes.Buffer
+	a := New(&out, &err, BuildInfo{})
+	if rc := a.Run(context.Background(), []string{"http", "--json", srv.URL}); rc != 0 {
+		t.Fatalf("rc=%d err=%s", rc, err.String())
+	}
+	for _, want := range []string{"\"schema\": \"vane/v1\"", "\"status_code\": 200", "\"bytes\": 2"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("json output missing %q: %s", want, out.String())
+		}
+	}
+}
+
+type testConn struct{}
+
+func (testConn) Read([]byte) (int, error)         { return 0, nil }
+func (testConn) Write([]byte) (int, error)        { return 0, nil }
+func (testConn) Close() error                     { return nil }
+func (testConn) LocalAddr() net.Addr              { return testAddr("local") }
+func (testConn) RemoteAddr() net.Addr             { return testAddr("remote") }
+func (testConn) SetDeadline(time.Time) error      { return nil }
+func (testConn) SetReadDeadline(time.Time) error  { return nil }
+func (testConn) SetWriteDeadline(time.Time) error { return nil }
+
+type testAddr string
+
+func (a testAddr) Network() string { return string(a) }
+func (a testAddr) String() string  { return string(a) }
 
 func TestInvalidMotionPolicy(t *testing.T) {
 	var out, err bytes.Buffer
