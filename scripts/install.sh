@@ -22,7 +22,10 @@ need() {
 need curl
 need tar
 
-latest_url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest")
+if ! latest_url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest"); then
+  echo "No GitHub release found for $repo. Publish a tagged release first, or install from source with: go install github.com/$repo/cmd/vane@latest" >&2
+  exit 1
+fi
 version=${latest_url##*/}
 version=${version#v}
 archive="vane_${version}_${os}_${arch}.tar.gz"

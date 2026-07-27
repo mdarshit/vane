@@ -64,9 +64,9 @@ curl -fsSL https://raw.githubusercontent.com/mdarshit/vane/main/scripts/install.
 irm https://raw.githubusercontent.com/mdarshit/vane/main/scripts/install.ps1 | iex
 ```
 
-The installers select the correct release for the operating system and CPU, verify its SHA-256 checksum, and place the binary in the user command directory.
+The installers select the correct published GitHub Release for the operating system and CPU, verify its SHA-256 checksum, and place the binary in the user command directory.
 
-You can also download an archive directly from [GitHub Releases](https://github.com/mdarshit/vane/releases). Builds are provided for Linux, macOS, and Windows on amd64 and arm64.
+You can also download an archive directly from [GitHub Releases](https://github.com/mdarshit/vane/releases). Builds are provided for Linux, macOS, and Windows on amd64 and arm64. If no release is published yet, install from source instead.
 
 ### Update
 

@@ -8,7 +8,13 @@ $arch = switch ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitect
     default { throw "Unsupported architecture: $_" }
 }
 
-$release = Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest"
+try {
+    $release = Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest"
+}
+catch {
+    throw "No GitHub release found for $repo. Publish a tagged release first, or install from source with: go install github.com/$repo/cmd/vane@latest"
+}
+
 $version = $release.tag_name.TrimStart("v")
 $archive = "vane_${version}_windows_${arch}.zip"
 $base = "https://github.com/$repo/releases/download/v$version"
