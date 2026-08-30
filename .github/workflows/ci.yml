@@ -23,22 +23,7 @@ jobs:
       - run: gofmt -w .
       - run: git diff --exit-code
       - run: go vet ./...
-      - name: Test application version
-        run: go test -timeout 30s -run '^TestVersion$' ./internal/app
-      - name: Test application landing
-        run: go test -timeout 30s -run '^TestLanding' ./internal/app
-      - name: Test application IP
-        run: go test -timeout 30s -run 'TestIP' ./internal/app
-      - name: Test application status
-        run: go test -timeout 30s -run 'TestStatus' ./internal/app
-      - name: Test application diagnostics
-        run: go test -timeout 30s -run 'Test(Ping|DNS|HTTP)' ./internal/app
-      - name: Test application validation
-        run: go test -timeout 30s -run 'Test(Invalid|Removed|Unknown)' ./internal/app
-      - name: Test interface
-        run: go test -timeout 30s ./internal/ui
-      - name: Test network packages
-        run: go test -timeout 30s ./internal/dnscheck ./internal/httpcheck ./internal/netinfo ./internal/ping ./internal/speedtest ./internal/weather
+      - run: go test -timeout 30s ./...
       - if: matrix.os == 'ubuntu-latest'
         run: go test -race -timeout 60s ./...
       - run: go build ./cmd/vane
