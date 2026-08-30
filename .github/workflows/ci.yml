@@ -23,8 +23,16 @@ jobs:
       - run: gofmt -w .
       - run: git diff --exit-code
       - run: go vet ./...
-      - name: Test application
-        run: go test -timeout 30s ./internal/app
+      - name: Test application landing
+        run: go test -timeout 30s -run 'Test(Version|Landing)' ./internal/app
+      - name: Test application IP
+        run: go test -timeout 30s -run 'TestIP' ./internal/app
+      - name: Test application status
+        run: go test -timeout 30s -run 'TestStatus' ./internal/app
+      - name: Test application diagnostics
+        run: go test -timeout 30s -run 'Test(Ping|DNS|HTTP)' ./internal/app
+      - name: Test application validation
+        run: go test -timeout 30s -run 'Test(Invalid|Removed|Unknown)' ./internal/app
       - name: Test interface
         run: go test -timeout 30s ./internal/ui
       - name: Test network packages
